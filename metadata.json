@@ -1,0 +1,5 @@
+{
+  "name": "AutoAPI Tester",
+  "description": "A visualized OpenAPI/Swagger testing tool that automatically handles authentication and schema generation.",
+  "requestFramePermissions": []
+}

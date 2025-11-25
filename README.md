@@ -66,3 +66,12 @@ View your app in AI Studio: https://ai.studio/apps/drive/1en0NWGXS-azhM4NZoSBaOJ
   - 统一 HTTP 方法徽章宽度（GET/POST/DELETE 等）以保证对齐一致性
 - **联动影响**：自动登录成功逻辑依赖 `code=0`；`vite dev` 访问地址变更为 `http://localhost:3333/`
 - **遇到的问题**：构建警告 `/index.css` 不存在；通过新增最小化样式文件解决。构建与开发服务均验证通过。
+
+### [2025-11-25] 变更记录（离线本地化）
+- **变更模块**：`index.html`、`index.css`、`tailwind.config.cjs`、`postcss.config.cjs`
+- **架构调整**：
+  - 去除在线 `Tailwind CDN` 与 `ImportMap`，改为本地 `tailwindcss + postcss + autoprefixer` 构建
+  - 使用 `@fontsource/inter` 与 `@fontsource/jetbrains-mono` 自托管字体，保持当前排版与字重效果
+  - 将字体与滚动条样式迁移至本地 `index.css`，以便断网情况下视觉一致
+- **联动影响**：Vite 构建自动打包字体文件；所有依赖从 `node_modules` 解析，不再访问外部 CDN
+- **遇到的问题**：`postcss.config.js` 在 ESM 环境报错，改为 `postcss.config.cjs`；Tailwind `content` 范围调整为 `./index.html` 与 `./*.{ts,tsx}` 以避免误匹配 `node_modules`。

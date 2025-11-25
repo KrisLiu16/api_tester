@@ -260,6 +260,10 @@
                   "username",
                   "password"
                 ]
+              },
+              "example": {
+                "username": "admin",
+                "password": "Admin@123"
               }
             }
           }
@@ -771,6 +775,10 @@
                 "required": [
                   "ip"
                 ]
+              },
+              "example": {
+                "id": 1,
+                "ip": "192.168.10.11"
               }
             }
           }
@@ -1269,6 +1277,30 @@
                   "server_type",
                   "check_items"
                 ]
+              },
+              "example": {
+                "config_name": "GPU 默认配置",
+                "server_type": "gpu",
+                "description": "基础 GPU/网络检查项",
+                "check_items": {
+                  "os-version": {
+                    "value": "Ubuntu 22.04 LTS",
+                    "required": true,
+                    "type": "select"
+                  },
+                  "gpu-driver-version": {
+                    "value": "535.54.03",
+                    "required": true,
+                    "type": "select"
+                  },
+                  "gpu-count": {
+                    "value": 8,
+                    "required": true,
+                    "type": "number"
+                  }
+                },
+                "is_active": true,
+                "created_by": "admin"
               }
             }
           }
@@ -1337,6 +1369,25 @@
             "application/json": {
               "schema": {
                 "type": "object"
+              },
+              "example": {
+                "config_name": "GPU 自定义配置",
+                "server_type": "gpu",
+                "description": "关闭部分检查项",
+                "check_items": {
+                  "network-count": {
+                    "value": 2,
+                    "required": true,
+                    "type": "number"
+                  },
+                  "ib-link-status": {
+                    "value": "Active",
+                    "required": true,
+                    "type": "select"
+                  }
+                },
+                "is_active": false,
+                "created_by": "ops"
               }
             }
           }
@@ -1495,6 +1546,17 @@
                 "required": [
                   "server_ids"
                 ]
+              },
+              "example": {
+                "server_ids": [
+                  101,
+                  102
+                ],
+                "config_id": 3,
+                "check_types": [
+                  "hardware",
+                  "network"
+                ]
               }
             }
           }
@@ -1642,6 +1704,21 @@
             "application/json": {
               "schema": {
                 "type": "object"
+              },
+              "example": {
+                "task_name": "机房A全量巡检",
+                "task_type": "full_check",
+                "target_type": "servers",
+                "target_servers": [
+                  101,
+                  102,
+                  103
+                ],
+                "target_switches": [
+                  201
+                ],
+                "check_config_id": 3,
+                "scheduled_at": "2025-01-01T10:00:00Z"
               }
             }
           }
@@ -1789,6 +1866,9 @@
                 "required": [
                   "file"
                 ]
+              },
+              "example": {
+                "file": "(binary Excel/LLD 文件)"
               }
             }
           }
@@ -1819,6 +1899,38 @@
             "application/json": {
               "schema": {
                 "type": "object"
+              },
+              "example": {
+                "fileType": "excel",
+                "parseResult": {
+                  "excel_data": [
+                    {
+                      "主机名_设备标签名": "gpu-01",
+                      "带外IP": "10.0.0.11",
+                      "机柜": "A1"
+                    }
+                  ],
+                  "devices": [
+                    {
+                      "ip": "10.0.0.21",
+                      "name": "server-21",
+                      "type": "server",
+                      "status": "active",
+                      "username": "root",
+                      "password": "secret",
+                      "port": 22,
+                      "location": "rack-A"
+                    }
+                  ],
+                  "connections": [
+                    {
+                      "from": "switch-1:1/1",
+                      "to": "server-21:eth0",
+                      "speed": "100G"
+                    }
+                  ],
+                  "errors": []
+                }
               }
             }
           }
@@ -1858,6 +1970,9 @@
                 "required": [
                   "file"
                 ]
+              },
+              "example": {
+                "file": "(binary Excel/CSV 连接关系表)"
               }
             }
           }
@@ -2195,6 +2310,35 @@
             "application/json": {
               "schema": {
                 "type": "object"
+              },
+              "example": {
+                "servers": [
+                  "10.0.0.11",
+                  "10.0.0.12"
+                ],
+                "softwareType": "system",
+                "installMethod": "apt",
+                "parallelInstall": true,
+                "timeout": 900,
+                "retryCount": 1,
+                "customScript": "#!/bin/bash\\napt-get update -y",
+                "packageManager": "apt",
+                "updateSystem": true,
+                "installDependencies": true,
+                "softwareList": [
+                  {
+                    "name": "htop",
+                    "version": "2.2.0",
+                    "installMethod": "apt",
+                    "selected": true
+                  },
+                  {
+                    "name": "nvidia-driver-535",
+                    "version": "",
+                    "installMethod": "apt",
+                    "selected": true
+                  }
+                ]
               }
             }
           }
@@ -2486,6 +2630,14 @@
                   "repo_abs_path",
                   "size_bytes"
                 ]
+              },
+              "example": {
+                "name": "nvidia-driver.run",
+                "version": "535.54.03",
+                "arch": "x86_64",
+                "os": "ubuntu22.04",
+                "repo_abs_path": "/data/repo/nvidia",
+                "size_bytes": 123456789
               }
             }
           }
@@ -2526,6 +2678,13 @@
             "application/json": {
               "schema": {
                 "type": "object"
+              },
+              "example": {
+                "version": "1.0.1",
+                "arch": "x86_64",
+                "repo_abs_path": "/data/repo/custom",
+                "size_bytes": 2048,
+                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
               }
             }
           }
@@ -2612,6 +2771,16 @@
                 "required": [
                   "username",
                   "password"
+                ]
+              },
+              "example": {
+                "username": "ops",
+                "password": "Ops@1234",
+                "nickname": "运维",
+                "remark": "运维账号",
+                "roles": [
+                  "admin",
+                  "viewer"
                 ]
               }
             }
@@ -2728,6 +2897,15 @@
                     }
                   }
                 }
+              },
+              "example": {
+                "password": "NewPass@123",
+                "nickname": "管理员",
+                "remark": "重置密码",
+                "status": 1,
+                "roles": [
+                  "viewer"
+                ]
               }
             }
           }
@@ -3556,7 +3734,8 @@
             "application/json": {
               "schema": {
                 "type": "object"
-              }
+              },
+              "example": {}
             }
           }
         },
@@ -3615,6 +3794,9 @@
                 "required": [
                   "file"
                 ]
+              },
+              "example": {
+                "file": "(binary ISO 镜像)"
               }
             }
           }
@@ -3645,6 +3827,24 @@
             "application/json": {
               "schema": {
                 "type": "object"
+              },
+              "example": {
+                "template_name": "ubuntu-22.04-default",
+                "template_type": "ubuntu",
+                "config": {
+                  "hostname": "gpu-node-01",
+                  "username": "ubuntu",
+                  "password": "ChangeMe!",
+                  "network_interface": "ens160",
+                  "boot_mode": "uefi",
+                  "disk_path": "/dev/sda",
+                  "packages": [
+                    "openssh-server",
+                    "qemu-guest-agent"
+                  ],
+                  "timezone": "Asia/Shanghai",
+                  "keyboard_layout": "us"
+                }
               }
             }
           }
@@ -3675,6 +3875,28 @@
             "application/json": {
               "schema": {
                 "type": "object"
+              },
+              "example": {
+                "target_ips": [
+                  "10.0.0.21",
+                  "10.0.0.22"
+                ],
+                "config": {
+                  "hostname": "gpu-node-xx",
+                  "username": "ubuntu",
+                  "password": "ChangeMe!",
+                  "network_interface": "ens160",
+                  "boot_mode": "uefi",
+                  "disk_path": "/dev/sda",
+                  "packages": [
+                    "openssh-server",
+                    "vim"
+                  ],
+                  "timezone": "Asia/Shanghai",
+                  "keyboard_layout": "us"
+                },
+                "iso_path": "/var/lib/aidoc/iso/ubuntu-22.04.iso",
+                "autoinstall_template": "/var/lib/aidoc/autoinstall/ubuntu-22.04.yaml"
               }
             }
           }
@@ -3977,6 +4199,25 @@
                 "required": [
                   "servers"
                 ]
+              },
+              "example": {
+                "test_type": "gpu_burn",
+                "servers": [
+                  "10.0.0.31",
+                  "10.0.0.32"
+                ],
+                "gpu_burn_config": {
+                  "duration": 300,
+                  "memory_usage": 0.8
+                },
+                "fld_config": {
+                  "duration": 120
+                },
+                "p2p_config": {
+                  "duration": 60
+                },
+                "skip_upload": false,
+                "remote_dir": "/tmp/aidoc/gpu_stress"
               }
             }
           }
@@ -4055,6 +4296,17 @@
                   "duration",
                   "servers"
                 ]
+              },
+              "example": {
+                "duration": 600,
+                "servers": [
+                  "10.0.0.41"
+                ],
+                "memory_usage": 0.9,
+                "matrix_size": 16384,
+                "parallel_tests": true,
+                "skip_upload": false,
+                "remote_dir": "/tmp/aidoc/gpu_burn"
               }
             }
           }
@@ -4121,6 +4373,13 @@
                 "required": [
                   "ip"
                 ]
+              },
+              "example": {
+                "ip": "10.0.0.51",
+                "skip_upload": false,
+                "remote_dir": "/tmp/aidoc/p2p",
+                "script_path": "/opt/tools/fld.sh",
+                "binary_path": "/opt/tools/fld"
               }
             }
           }
@@ -4183,6 +4442,12 @@
                 "required": [
                   "ip"
                 ]
+              },
+              "example": {
+                "ip": "10.0.0.61",
+                "skip_upload": false,
+                "remote_dir": "/tmp/aidoc/fld",
+                "script_path": "/opt/tools/p2p.sh"
               }
             }
           }

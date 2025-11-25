@@ -89,8 +89,8 @@ const JsonViewer = ({ data, title }: { data: any, title?: string }) => (
         <span className="text-[10px] text-slate-500 font-mono">JSON</span>
       </div>
     )}
-    <div className="p-3 overflow-x-auto custom-scrollbar">
-      <pre className="text-slate-300 font-mono text-xs leading-relaxed">
+  <div className="p-3 overflow-x-hidden custom-scrollbar">
+      <pre className="text-slate-300 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
         {typeof data === 'string' ? data : JSON.stringify(data, null, 2)}
       </pre>
     </div>
@@ -116,6 +116,14 @@ const RequestBuilder = ({
   const [body, setBody] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
   const [response, setResponse] = useState<ApiResponse | null>(null);
+  const [useWebSocket, setUseWebSocket] = useState(false);
+  const [wsStatus, setWsStatus] = useState<'idle'|'connecting'|'open'|'closed'|'error'>('idle');
+  const [wsLogs, setWsLogs] = useState<string[]>([]);
+  const wsRef = useRef<WebSocket | null>(null);
+  const [wsAutoScroll, setWsAutoScroll] = useState(true);
+  const [wsLogLimit, setWsLogLimit] = useState(200);
+  const logsRef = useRef<HTMLDivElement | null>(null);
+  const [wsProtocols, setWsProtocols] = useState<string>('');
 
   // 初始化 Body 示例
   useEffect(() => {
@@ -132,7 +140,52 @@ const RequestBuilder = ({
     setParams({});
   }, [path, method, operation, spec]);
 
+  useEffect(() => {
+    if (wsAutoScroll && logsRef.current) {
+      logsRef.current.scrollTop = logsRef.current.scrollHeight;
+    }
+  }, [wsLogs, wsAutoScroll]);
+
   const handleSend = async () => {
+    if (useWebSocket) {
+      if (wsRef.current && wsStatus === 'open') {
+        try {
+          wsRef.current.send(body || '');
+          setWsLogs(prev => [...prev, `>> ${body || ''}`]);
+        } catch (e: any) {
+          setWsLogs(prev => [...prev, `! send error: ${e.message}`]);
+        }
+        return;
+      }
+      try {
+        setWsStatus('connecting');
+        setWsLogs(prev => [...prev, 'connecting...']);
+        const base = spec.servers?.[0]?.url || window.location.origin;
+        const basePath = (()=>{ try { const u = new URL(base); return (u.pathname||'').replace(/\/+$/,''); } catch { return ''; } })();
+        let p = path.startsWith('/') ? path : `/${path}`;
+        if (basePath && p.startsWith(basePath)) p = p.slice(basePath.length) || '/';
+        const rel = p.replace(/^\/+/, '');
+        const u = new URL(rel, base.endsWith('/') ? base : base + '/');
+        u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
+        if (token) {
+          const qs = new URLSearchParams(u.search);
+          qs.set('token', token);
+          u.search = qs.toString();
+        }
+        setWsLogs(prev => [...prev, `url: ${u.toString()}`]);
+        const protos = wsProtocols.split(',').map(s=>s.trim()).filter(Boolean);
+        const ws = protos.length ? new WebSocket(u.toString(), protos) : new WebSocket(u.toString());
+        wsRef.current = ws;
+        ws.onopen = () => { setWsStatus('open'); setWsLogs(prev => [...prev, 'connected']); };
+        ws.onmessage = (ev) => { setWsLogs(prev => [...prev, `<< ${typeof ev.data === 'string' ? ev.data : '[binary]'}`]); };
+        ws.onerror = () => { setWsStatus('error'); setWsLogs(prev => [...prev, 'error']); };
+        ws.onclose = () => { setWsStatus('closed'); setWsLogs(prev => [...prev, 'closed']); wsRef.current = null; };
+      } catch (e: any) {
+        setWsStatus('error');
+        setWsLogs(prev => [...prev, `! connect error: ${e.message}`]);
+      }
+      return;
+    }
     setIsLoading(true);
     setResponse(null);
     const startTime = Date.now();
@@ -158,15 +211,28 @@ const RequestBuilder = ({
     
     onRun(currentState);
 
-    let url = spec.servers[0].url + path;
-    // 替换路径参数
+    const base = spec.servers?.[0]?.url || '';
+    let targetPath = path;
     Object.entries(pathParams).forEach(([key, val]) => {
-      url = url.replace(`{${key}}`, val);
+      targetPath = targetPath.replace(`{${key}}`, val);
     });
-
-    // 添加查询参数
-    const queryString = new URLSearchParams(queryParams).toString();
-    if (queryString) url += `?${queryString}`;
+    let url: string;
+    try {
+      const basePath = (()=>{ try { const u = new URL(base); return (u.pathname||'').replace(/\/+$/,''); } catch { return ''; } })();
+      let p = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
+      if (basePath && p.startsWith(basePath)) p = p.slice(basePath.length) || '/';
+      const rel = p.replace(/^\/+/, '');
+      const urlObj = new URL(rel, base.endsWith('/') ? base : base + '/');
+      const qs = new URLSearchParams(queryParams).toString();
+      if (qs) urlObj.search = qs;
+      url = urlObj.toString();
+    } catch {
+      const rel = targetPath.replace(/^\/+/, '');
+      const urlObj = new URL(rel, window.location.origin + '/');
+      const qs = new URLSearchParams(queryParams).toString();
+      if (qs) urlObj.search = qs;
+      url = urlObj.toString();
+    }
 
     try {
       const headers: HeadersInit = {
@@ -224,7 +290,17 @@ const RequestBuilder = ({
       <div className="p-6 border-b border-slate-100 flex-shrink-0">
         <div className="flex items-center gap-3 mb-6">
           <MethodBadge method={method} />
-          <h2 className="text-xl font-semibold text-slate-800 font-mono tracking-tight select-all">{path}</h2>
+          <h2 className="text-xl font-semibold text-slate-800 font-mono tracking-tight select-all">{(() => {
+            try {
+              const u = new URL(spec.servers?.[0]?.url || 'http://localhost');
+              const basePath = (u.pathname || '').replace(/\/+$/, '');
+              const p = path.startsWith('/') ? path : `/${path}`;
+              if (basePath && p.startsWith(basePath)) return p.slice(basePath.length) || '/';
+              return p;
+            } catch {
+              return path;
+            }
+          })()}</h2>
         </div>
 
         <div className="space-y-6">
@@ -273,6 +349,19 @@ const RequestBuilder = ({
           )}
 
           <div className="flex items-center justify-end pt-2">
+            <label className="mr-3 flex items-center gap-2 text-xs text-slate-600">
+              <input type="checkbox" className="accent-primary" checked={useWebSocket} onChange={(e)=>setUseWebSocket(e.target.checked)} />
+              使用 WebSocket
+            </label>
+            {useWebSocket && (
+              <input
+                type="text"
+                value={wsProtocols}
+                onChange={(e)=>setWsProtocols(e.target.value)}
+                placeholder="子协议(逗号分隔)"
+                className="w-44 bg-white border border-slate-300 rounded-md px-3 py-2 text-xs mr-3"
+              />
+            )}
             <button
               onClick={handleSend}
               disabled={isLoading}
@@ -282,17 +371,42 @@ const RequestBuilder = ({
                   : 'bg-gradient-to-r from-primary to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white shadow-lg shadow-blue-500/25 hover:shadow-blue-500/40 active:transform active:scale-95'
               }`}
             >
-              {isLoading ? <Loader2 className="animate-spin" size={18} /> : <Play size={18} fill="currentColor" />}
-              {isLoading ? '请求执行中...' : '发送请求'}
+              {useWebSocket ? (wsStatus==='open' ? <Upload size={18} /> : <Play size={18} fill="currentColor" />) : (isLoading ? <Loader2 className="animate-spin" size={18} /> : <Play size={18} fill="currentColor" />)}
+              {useWebSocket ? (wsStatus==='open' ? '发送消息' : '连接 WebSocket') : (isLoading ? '请求执行中...' : '发送请求')}
             </button>
+          </div>
+    </div>
+  </div>
+
+  {/* 响应部分 */}
+  <div className="flex-1 p-6 bg-slate-50/50 overflow-y-auto">
+    {useWebSocket ? (
+      <div className="space-y-3">
+        <div className="flex items-center gap-2 text-xs">
+          <span className={`px-2 py-1 rounded border ${wsStatus==='open'?'bg-green-50 border-green-200 text-green-700':wsStatus==='connecting'?'bg-amber-50 border-amber-200 text-amber-700':wsStatus==='error'?'bg-red-50 border-red-200 text-red-700':'bg-slate-50 border-slate-200 text-slate-600'}`}>{wsStatus}</span>
+          {wsRef.current && wsStatus==='open' && (
+            <button onClick={()=>{wsRef.current?.close();}} className="text-xs px-2 py-1 rounded bg-slate-200 text-slate-700">断开</button>
+          )}
+          <label className="ml-auto flex items-center gap-2">
+            <input type="checkbox" className="accent-primary" checked={wsAutoScroll} onChange={(e)=>setWsAutoScroll(e.target.checked)} />
+            自动滚动
+          </label>
+          <div className="flex items-center gap-2">
+            <span>只看最近</span>
+            <input type="number" min={50} max={5000} value={wsLogLimit} onChange={(e)=>setWsLogLimit(Math.max(50, Math.min(5000, parseInt(e.target.value||'200'))))} className="w-20 bg-white border border-slate-300 rounded px-2 py-1" />
+            <span>条</span>
+            <button onClick={()=>navigator.clipboard.writeText(wsLogs.join('\n'))} className="text-xs px-2 py-1 rounded bg-slate-200 text-slate-700">复制</button>
+            <button onClick={()=>setWsLogs([])} className="text-xs px-2 py-1 rounded bg-slate-200 text-slate-700">清空</button>
+          </div>
+        </div>
+        <div className="bg-slate-900 rounded-lg overflow-hidden border border-slate-700 text-sm shadow-inner">
+          <div ref={logsRef} className="p-3 overflow-y-auto h-64 custom-scrollbar">
+            <pre className="text-slate-300 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">{wsLogs.slice(-wsLogLimit).join('\n')}</pre>
           </div>
         </div>
       </div>
-
-      {/* 响应部分 */}
-      <div className="flex-1 p-6 bg-slate-50/50 overflow-y-auto">
-        {response ? (
-          <div className="animate-in fade-in slide-in-from-bottom-4 duration-300 pb-10">
+    ) : response ? (
+      <div className="animate-in fade-in slide-in-from-bottom-4 duration-300 pb-10">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
                 <Activity size={16} /> 响应结果
@@ -364,6 +478,32 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showImport, setShowImport] = useState(false);
   const [importText, setImportText] = useState('');
+  const [editingServerUrl, setEditingServerUrl] = useState(false);
+  const [serverUrlInput, setServerUrlInput] = useState('');
+
+  useEffect(() => {
+    const stored = localStorage.getItem('openapi_spec');
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored);
+        if (parsed && parsed.openapi && parsed.paths) {
+          setSpec(parsed);
+          return;
+        }
+      } catch {}
+    }
+    (async () => {
+      try {
+        const res = await fetch('/openapi.json');
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.openapi && json.paths) {
+            setSpec(json);
+          }
+        }
+      } catch {}
+    })();
+  }, []);
 
   // 自动登录逻辑
   const performAutoLogin = useCallback(async (currentSpec: OpenAPISpec) => {
@@ -371,8 +511,8 @@ export default function App() {
     setAutoLoginLogs(prev => [...prev, '正在尝试自动登录到 /auth/login...', '使用默认凭证: admin / admin123']);
     
     try {
-      // 假设 login 在第一个 server 下
-      const baseUrl = currentSpec.servers?.[0]?.url || 'http://localhost:3000/api/v1';
+      const baseUrl = currentSpec.servers?.[0]?.url;
+      if (!baseUrl) throw new Error('未配置服务器地址');
       const loginUrl = baseUrl.endsWith('/') ? `${baseUrl}auth/login` : `${baseUrl}/auth/login`;
       
       const res = await fetch(loginUrl, {
@@ -408,13 +548,7 @@ export default function App() {
           setAuthStatus('success');
           setAutoLoginLogs(prev => [...prev, `登录成功! Code: ${json.code}`, `Token 已获取: ${extractedToken.substring(0, 15)}...`]);
         } else {
-           // 登录接口返回了 200 但没找到 token，可能只是验证成功不需要 token，或者使用了 mock
-           // 为了演示效果，这里可以生成一个 Mock Token
-           console.warn("未在响应 data 中找到明确的 token 字段，使用 Mock Token");
-           const mockToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.MockTokenForDemoPurpose.Signature";
-           setToken(mockToken);
-           setAuthStatus('success');
-           setAutoLoginLogs(prev => [...prev, `登录成功 (Code 200)，但在 data 中未找到 Token 字段，已启用 Mock Token 演示。`]);
+           throw new Error('登录成功但未返回 token');
         }
 
       } else {
@@ -422,10 +556,7 @@ export default function App() {
       }
     } catch (error: any) {
       setAuthStatus('failed');
-      setAutoLoginLogs(prev => [...prev, `登录失败: ${error.message}`, '将使用本地模拟 Token 进行演示。']);
-      // 演示用 Fallback
-      setToken("mock-admin-token-fallback-demo-key"); 
-      setAuthStatus('success'); 
+      setAutoLoginLogs(prev => [...prev, `登录失败: ${error.message}`]);
     }
   }, []);
 
@@ -480,6 +611,7 @@ export default function App() {
           });
         }
 
+        try { localStorage.setItem('openapi_spec', JSON.stringify(merged)); } catch {}
         return merged;
       });
 
@@ -497,13 +629,26 @@ export default function App() {
   const tags: Record<string, { path: string, method: string, op: Operation }[]> = {};
   
   if (spec.paths) {
+    const serverBasePath = (() => {
+      try {
+        const u = new URL(spec.servers?.[0]?.url || 'http://localhost');
+        return (u.pathname || '').replace(/\/+$/, '');
+      } catch {
+        return '';
+      }
+    })();
     Object.entries(spec.paths).forEach(([path, pathItem]) => {
+      const raw = path.startsWith('/') ? path : `/${path}`;
+      let trimmed = raw;
+      if (serverBasePath && trimmed.startsWith(serverBasePath)) {
+        trimmed = trimmed.slice(serverBasePath.length) || '/';
+      }
+      const seg = trimmed.replace(/^\/+/, '').split('/')[0] || '默认 (Default)';
       ['get', 'post', 'put', 'delete', 'patch'].forEach(method => {
         if (pathItem[method]) {
           const op = pathItem[method] as Operation;
-          const tag = op.tags?.[0] || '默认 (Default)';
-          if (!tags[tag]) tags[tag] = [];
-          tags[tag].push({ path, method, op });
+          if (!tags[seg]) tags[seg] = [];
+          tags[seg].push({ path: raw, method, op });
         }
       });
     });
@@ -567,7 +712,17 @@ export default function App() {
                     <div className="mt-0.5"><MethodBadge method={ep.method} /></div>
                     <div className="overflow-hidden min-w-0 flex-1">
                       <div className={`text-xs font-medium truncate mb-0.5 ${selectedPath === ep.path && selectedMethod === ep.method ? 'text-blue-900' : 'text-slate-700'}`}>
-                        {ep.path}
+                        {(() => {
+                          try {
+                            const u = new URL(spec.servers?.[0]?.url || 'http://localhost');
+                            const basePath = (u.pathname || '').replace(/\/+$/, '');
+                            const p = ep.path.startsWith('/') ? ep.path : `/${ep.path}`;
+                            if (basePath && p.startsWith(basePath)) return p.slice(basePath.length) || '/';
+                            return p;
+                          } catch {
+                            return ep.path;
+                          }
+                        })()}
                       </div>
                       <div className="text-[11px] text-slate-400 truncate">
                         {ep.op.summary || ep.op.operationId || '无描述'}
@@ -616,7 +771,35 @@ export default function App() {
              </button>
              <div className="flex items-center gap-2 text-slate-500 text-sm bg-slate-100 py-1.5 px-3 rounded-full border border-slate-200">
                 <Globe size={14} className="text-slate-400"/>
-                <span className="font-mono font-medium text-xs truncate max-w-[300px]" title={spec.servers?.[0]?.url}>{spec.servers?.[0]?.url || 'No Server'}</span>
+                {editingServerUrl ? (
+                  <input
+                    className="font-mono text-xs bg-transparent outline-none"
+                    value={serverUrlInput}
+                    onChange={(e)=>setServerUrlInput(e.target.value)}
+                    onBlur={() => {
+                      const url = serverUrlInput.trim();
+                      setSpec(prev => {
+                        const merged: OpenAPISpec = { ...prev };
+                        const current = merged.servers && merged.servers.length>0 ? merged.servers[0] : { url } as any;
+                        merged.servers = merged.servers && merged.servers.length>0 ? [...merged.servers] : [current];
+                        merged.servers[0] = { ...(merged.servers[0]||{}), url };
+                        try { localStorage.setItem('openapi_spec', JSON.stringify(merged)); } catch {}
+                        return merged;
+                      });
+                      setEditingServerUrl(false);
+                    }}
+                    onKeyDown={(e)=>{ if (e.key==='Enter') { (e.target as HTMLInputElement).blur(); } }}
+                    autoFocus
+                  />
+                ) : (
+                  <button
+                    className="font-mono font-medium text-xs truncate max-w-[300px] text-left"
+                    title={spec.servers?.[0]?.url}
+                    onClick={()=>{ setEditingServerUrl(true); setServerUrlInput(spec.servers?.[0]?.url || 'http://localhost:3000/api/v1'); }}
+                  >
+                    {spec.servers?.[0]?.url || 'No Server'}
+                  </button>
+                )}
              </div>
           </div>
           <div className="flex items-center gap-4">
